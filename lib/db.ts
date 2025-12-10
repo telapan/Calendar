@@ -1,34 +1,28 @@
-import { promises as fs } from 'fs';
-import path from 'path';
+import { sql } from '@vercel/postgres';
 import { AppData } from '@/types';
 import { createDefaultData } from '@/lib/defaultData';
 
-const DB_PATH = path.join(process.cwd(), 'data/db.json');
-
-async function ensureDirectory() {
-  await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
-}
-
 export async function readDb(): Promise<AppData> {
-  await ensureDirectory();
-
   try {
-    const raw = await fs.readFile(DB_PATH, 'utf-8');
-    return JSON.parse(raw) as AppData;
-  } catch (error: any) {
-    if (error?.code === 'ENOENT') {
+    const { rows } = await sql`SELECT data FROM app_data WHERE id = 1`;
+    if (rows.length === 0) {
       const defaultData = createDefaultData();
       await writeDb(defaultData);
       return defaultData;
     }
-
+    return rows[0].data as AppData;
+  } catch (error: any) {
+    // If table doesn't exist yet, return default data
+    if (error?.code === '42P01') {
+      return createDefaultData();
+    }
     throw error;
   }
 }
 
 export async function writeDb(data: AppData): Promise<void> {
-  await ensureDirectory();
-  await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  await sql`
+    INSERT INTO app_data (id, data) VALUES (1, ${JSON.stringify(data)})
+    ON CONFLICT (id) DO UPDATE SET data = ${JSON.stringify(data)}
+  `;
 }
-
-
